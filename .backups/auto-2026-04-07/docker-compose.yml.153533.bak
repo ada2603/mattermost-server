@@ -1,0 +1,41 @@
+version: "3.8"
+
+services:
+  mattermost:
+    image: mattermost/mattermost-enterprise-edition:latest
+    restart: unless-stopped
+    ports:
+      - "8065:8065"
+    volumes:
+      - ./config:/mattermost/config
+      - ./data:/mattermost/data
+      - ./logs:/mattermost/logs
+      - ./plugins:/mattermost/plugins
+    environment:
+      TZ: Asia/Ho_Chi_Minh
+      MM_SQLSETTINGS_DRIVERNAME: postgres
+      MM_SQLSETTINGS_DATASOURCE: "postgres://mmuser:${MM_DB_PASSWORD}@mm-db:5432/mattermost?sslmode=disable"
+      MM_SERVICESETTINGS_SITEURL: "https://chat.oshima.vn"
+      MM_SERVICESETTINGS_LISTENADDRESS: ":8065"
+      MM_TEAMSETTINGS_SITENAME: "Oshima Chat"
+      MM_LOCALIZATIONSETTINGS_DEFAULTSERVERLOCALE: "vi"
+      MM_LOCALIZATIONSETTINGS_DEFAULTCLIENTLOCALE: "vi"
+    depends_on:
+      mm-db:
+        condition: service_healthy
+
+  mm-db:
+    image: postgres:15
+    restart: unless-stopped
+    volumes:
+      - ./db-data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: mattermost
+      POSTGRES_USER: mmuser
+      POSTGRES_PASSWORD: ${MM_DB_PASSWORD}
+      TZ: Asia/Ho_Chi_Minh
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mmuser -d mattermost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5

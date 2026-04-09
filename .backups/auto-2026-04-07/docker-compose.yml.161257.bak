@@ -1,0 +1,100 @@
+services:
+  mattermost:
+    container_name: mattermost-app
+    image: mattermost/mattermost-team-edition:latest
+    restart: unless-stopped
+    ports:
+      - "8065:8065"
+      - "8067:8067"
+      - "8443:8443"
+    volumes:
+      - aiagent_mattermost-config:/mattermost/config
+      - aiagent_mattermost-data:/mattermost/data
+      - aiagent_mattermost-logs:/mattermost/logs
+      - aiagent_mattermost-plugins:/mattermost/plugins
+      - aiagent_mattermost-client-plugins:/mattermost/client/plugins
+    environment:
+      TZ: Asia/Ho_Chi_Minh
+      # === DB ===
+      MM_SQLSETTINGS_DRIVERNAME: postgres
+      MM_SQLSETTINGS_DATASOURCE: "postgres://mmuser:mmuser_password@mattermost-postgres:5432/mattermost?sslmode=disable&connect_timeout=10"
+      # === Site — ĐỔI THÀNH /chat ===
+      MM_SERVICESETTINGS_SITEURL: "https://agentsv2.oshima.vn/chat"
+      MM_SERVICESETTINGS_ENABLELOCALMODE: "true"
+      MM_SERVICESETTINGS_ENABLELINKPREVIEWS: "true"
+      MM_SERVICESETTINGS_ENABLECUSTOMEMOJI: "true"
+      MM_SERVICESETTINGS_ENABLEINCOMINGWEBHOOKS: "true"
+      MM_SERVICESETTINGS_ENABLEOUTGOINGWEBHOOKS: "true"
+      MM_SERVICESETTINGS_ENABLEPOSTUSERNAMEOVERRIDE: "true"
+      MM_SERVICESETTINGS_ENABLEPOSTICONOVERRIDE: "true"
+      MM_SERVICESETTINGS_ENABLEBOTACCOUNTCREATION: "true"
+      MM_SERVICESETTINGS_ENABLEDEVELOPER: "true"
+      MM_SERVICESETTINGS_ENABLEOAUTHSERVICEPROVIDER: "true"
+      MM_SERVICESETTINGS_RESTRICTSYSTEMADMIN: "true"
+      MM_SERVICESETTINGS_GOROUTINEHEALTHTHRESHOLD: "-1"
+      # === Team ===
+      MM_TEAMSETTINGS_SITENAME: "Oshima Chat"
+      MM_TEAMSETTINGS_ENABLEOPENSERVER: "true"
+      MM_TEAMSETTINGS_ENABLECUSTOMBRANDING: "true"
+      MM_TEAMSETTINGS_CUSTOMBRANDTEXT: "Cao Hùng Chat System"
+      MM_TEAMSETTINGS_CUSTOMDESCRIPTIONTEXT: "Hệ thống chat nội bộ Cao Hùng"
+      MM_TEAMSETTINGS_MAXUSERSPERTEAM: "1000"
+      MM_TEAMSETTINGS_DEFAULTTHEME: '{"type":"Custom","sidebarBg":"#960707","sidebarText":"#ffffff","sidebarUnreadText":"#ffffff","sidebarTextHoverBg":"#7a0505","sidebarTextActiveBorder":"#ffd700","sidebarTextActiveColor":"#ffffff","sidebarHeaderBg":"#7a0505","sidebarHeaderTextColor":"#ffffff","onlineIndicator":"#06d6a0","awayIndicator":"#ffaa00","dndIndicator":"#f74343","mentionBg":"#ffffff","mentionColor":"#960707","centerChannelBg":"#ffffff","centerChannelColor":"#3d3c40","newMessageSeparator":"#960707","linkColor":"#960707","buttonBg":"#960707","buttonColor":"#ffffff","errorTextColor":"#fd5960","mentionHighlightBg":"#ffe577","mentionHighlightLink":"#960707","codeTheme":"github"}'
+      # === Files ===
+      MM_FILESETTINGS_DRIVERNAME: local
+      MM_FILESETTINGS_MAXFILESIZE: "52428800"
+      # === Plugins ===
+      MM_PLUGINSETTINGS_ENABLE: "true"
+      MM_PLUGINSETTINGS_ENABLEUPLOADS: "true"
+      # === Email ===
+      MM_EMAILSETTINGS_SENDEMAILNOTIFICATIONS: "false"
+      MM_EMAILSETTINGS_REQUIREEMAILVERIFICATION: "false"
+      # === Logs ===
+      MM_LOGSETTINGS_CONSOLELEVEL: INFO
+      MM_LOGSETTINGS_FILELEVEL: INFO
+      # === Native App ===
+      MM_NATIVEAPPSETTINGS_APPDOWNLOADLINK: ""
+      MM_NATIVEAPPSETTINGS_IOSAPPDOWNLOADLINK: ""
+      MM_NATIVEAPPSETTINGS_ANDROIDAPPDOWNLOADLINK: ""
+    depends_on:
+      mattermost-postgres:
+        condition: service_healthy
+    networks:
+      - mm-net
+
+  mattermost-postgres:
+    container_name: mattermost-db
+    image: postgres:15
+    restart: unless-stopped
+    volumes:
+      - aiagent_mattermost-postgres-data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: mattermost
+      POSTGRES_USER: mmuser
+      POSTGRES_PASSWORD: mmuser_password
+      TZ: Asia/Ho_Chi_Minh
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mmuser -d mattermost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - mm-net
+
+networks:
+  mm-net:
+    driver: bridge
+
+volumes:
+  aiagent_mattermost-config:
+    external: true
+  aiagent_mattermost-data:
+    external: true
+  aiagent_mattermost-logs:
+    external: true
+  aiagent_mattermost-plugins:
+    external: true
+  aiagent_mattermost-client-plugins:
+    external: true
+  aiagent_mattermost-postgres-data:
+    external: true

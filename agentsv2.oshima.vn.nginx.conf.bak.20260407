@@ -1,0 +1,629 @@
+server {
+    if ($host = agentsv2.oshima.vn) {
+        return 301 https://$host$request_uri;
+    } # managed by Certbot
+
+
+    listen 80;
+    server_name agentsv2.oshima.vn;
+    
+    # ACME challenge for Let's Encrypt
+    location /.well-known/acme-challenge/ {
+        root /var/www/html;
+        allow all;
+    }
+    
+    # Redirect other HTTP to HTTPS
+    location / {
+        return 301 https://$server_name$request_uri;
+    }
+
+
+}
+
+# ==============================================
+# UPSTREAM DEFINITIONS - Dễ bảo trì, thay đổi port 1 chỗ
+# ==============================================
+# Flask Dashboard (pages cũ)
+upstream flask_backend {
+    server 127.0.0.1:5001;
+}
+
+# FastAPI V2 (pages mới đã migrate)
+upstream fastapi_backend {
+    server 127.0.0.1:9002;
+}
+
+# Chainlit AI Chat
+upstream chainlit_backend {
+    server 127.0.0.1:8001;
+}
+
+# SQL API server
+upstream sql_api_backend {
+    server 127.0.0.1:8080;
+}
+
+# Order Local API (Sales Order pipeline FastAPI, port 8002)
+upstream order_local_backend {
+    server 127.0.0.1:8002;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name agentsv2.oshima.vn;
+
+    # SSL certificates
+    ssl_certificate /etc/letsencrypt/live/agentsv2.oshima.vn/fullchain.pem; # managed by Certbot
+    ssl_certificate_key /etc/letsencrypt/live/agentsv2.oshima.vn/privkey.pem; # managed by Certbot
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers HIGH:!aNULL:!MD5;
+
+    # Root: serve frontend (React SPA) via Flask - main entry point
+    location = / {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_connect_timeout 60s;
+        proxy_send_timeout 60s;
+        proxy_read_timeout 60s;
+    }
+
+    # Camera Monitor — Node.js app port 3456
+    # PHẢI đặt TRƯỚC /dashboard vì ^~ prefix match ưu tiên
+    location ^~ /camera-monitor/ {
+        proxy_pass http://127.0.0.1:3456/;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # SSE support (no buffering)
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 86400s;
+    }
+
+    # Monitoring Dashboard → FastAPI PROD (port 9002)
+    location /dashboard/monitoring {
+        proxy_pass http://fastapi_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 86400s;
+    }
+
+    # Dashboard: admin/staff only - pass path unchanged to Flask (no rewrite)
+    location /dashboard {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_connect_timeout 60s;
+        proxy_send_timeout 60s;
+        proxy_read_timeout 60s;
+    }
+
+
+    # OAuth2 SSO routes - proxy to Flask
+    location /oauth {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Login page - proxy to Flask
+    location /login {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Logout page - proxy to Flask
+    location /logout {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # ============================================
+    # React Public Pages (served by Flask, no /dashboard prefix needed)
+    # These pages allow guest access without login
+    # ============================================
+    
+    # Product List - Guest accessible
+    location /danh-sach-san-pham {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Product Detail - Guest accessible
+    location /san-pham {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Home page - Guest accessible
+    location /home {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Shopping Cart - Guest accessible  
+    location /gio-hang {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Shopping Cart New - Guest accessible
+    location /gio-hang-new {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Guest Cart - Guest accessible
+    location /gio-hang-unregister {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # TGDD Product List - Guest accessible
+    location /tgdd {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Policy pages - Guest accessible
+    location /chinh-sach {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Direct access to specific Dashboard pages (redirect or proxy)
+    location /customer-debt {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /buttoanbutru {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /vB20Customer {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /scheduler-report {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        
+        # Timeouts for report generation
+        proxy_connect_timeout 60s;
+        proxy_send_timeout 60s;
+        proxy_read_timeout 60s;
+    }
+    
+    # Static files for dashboard
+    # React app hashed assets — immutable cache 1 year
+    location /dashboard/tgdd-assets/assets/ {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+    }
+
+    location /danh-sach-san-pham-assets/assets/ {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+    }
+
+    location /dashboard/static {
+        rewrite ^/dashboard/static/(.*) /static/$1 break;
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+    
+    # API endpoints for dashboard
+    location /dashboard/api {
+        # 1. Handle Preflight (OPTIONS)
+    if ($request_method = 'OPTIONS') {
+        add_header 'Access-Control-Allow-Origin' 'https://ocrm.oshima.vn' always;
+        add_header 'Access-Control-Allow-Methods' 'GET, POST, OPTIONS, PUT, DELETE, PATCH' always;
+        add_header 'Access-Control-Allow-Headers' 'Authorization, Content-Type, Accept, Origin, X-Requested-With' always;
+        add_header 'Access-Control-Max-Age' 1728000;
+        add_header 'Content-Type' 'text/plain; charset=utf-8';
+        add_header 'Content-Length' 0;
+        return 204;
+    }
+
+    # 2. Add CORS header to actual requests
+    add_header 'Access-Control-Allow-Origin' 'https://ocrm.oshima.vn' always;
+    add_header 'Access-Control-Allow-Credentials' 'true' always;
+
+    # 3. Clean up and Proxy
+    proxy_hide_header 'Access-Control-Allow-Origin'; # Avoid duplicates if Flask sends it
+	rewrite ^/dashboard/(.*) /$1 break;
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+    
+    # Static files from Flask (without /dashboard prefix)
+    # React app hashed assets — immutable cache 1 year
+    location /static {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        
+        # Cache static files
+        expires 1d;
+        add_header Cache-Control "public, immutable";
+    }
+    
+    # ============================================
+    # Document Manager API → FastAPI port 6002
+    # PHẢI đặt TRƯỚC /api/v2/ generic vì Nginx match theo thứ tự
+    # ============================================
+    location ^~ /api/v2/document-manager/ws {
+        proxy_pass http://127.0.0.1:6002;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 86400s;
+        proxy_send_timeout 86400s;
+    }
+
+    location ^~ /api/v2/document-manager {
+        proxy_pass http://127.0.0.1:6002;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 120s;
+        proxy_send_timeout 120s;
+        proxy_read_timeout 120s;
+        client_max_body_size 500M;
+    }
+
+    # ============================================
+    # ============================================
+    # MinIO product images — proxy thẳng tới MinIO
+    # ============================================
+    location ^~ /minio-files/ {
+        proxy_pass http://127.0.0.1:9010/ocrm-files/;
+        proxy_set_header Host $host;
+        proxy_hide_header x-amz-request-id;
+        proxy_hide_header x-amz-id-2;
+        expires 30d;
+        add_header Cache-Control "public, max-age=2592000, immutable";
+    }
+
+    # FastAPI V2 API - TẤT CẢ các module mới
+    # ============================================
+    # Quy ước: /api/v2/* -> FastAPI (port 9002)
+    # Kế thừa: Thêm router mới trong FastAPI, không cần sửa nginx
+    location /api/v2/ {
+        client_max_body_size 500M;
+        proxy_pass http://fastapi_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        
+        # Timeouts for data queries
+        proxy_connect_timeout 120s;
+        proxy_send_timeout 120s;
+        proxy_read_timeout 120s;
+    }
+    
+    # Workflow Management API - route to FastAPI (NOT Flask)
+    location ^~ /api/workflow {
+        proxy_pass http://fastapi_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 120s;
+        proxy_send_timeout 120s;
+        proxy_read_timeout 120s;
+        client_max_body_size 500M;
+    }
+    
+    # Guest Cart API - proxy to FastAPI (không cần login)
+    location /api/guest-cart/ {
+        proxy_pass http://fastapi_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+    }
+
+    location /api/home-banners {
+        proxy_pass http://fastapi_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+    }
+    
+    # ============================================
+    # Order Local API - Sales Order pipeline
+    # ============================================
+    # Route: /api/order-local/* -> FastAPI port 8002
+    # Dùng bởi: orderLocalApi.ts (React frontend)
+    location /api/order-local/ {
+        rewrite ^/api/order-local/(.*) /order-local/api/$1 break;
+        proxy_pass http://order_local_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+        # Timeout cao hơn vì pipeline Part 1→6 có thể mất vài giây
+        proxy_connect_timeout 120s;
+        proxy_send_timeout 120s;
+        proxy_read_timeout 120s;
+        client_max_body_size 5M;
+    }
+
+    # ============================================
+    # AI Kids Academy APIs
+    # ============================================
+    # Flask curriculum APIs → Flask 5001 (PHẢI đặt TRƯỚC catch-all)
+    location ^~ /api/ai-kids/courses      { proxy_pass http://flask_backend; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; proxy_set_header X-Forwarded-Proto $scheme; }
+    location ^~ /api/ai-kids/classes      { proxy_pass http://flask_backend; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; proxy_set_header X-Forwarded-Proto $scheme; }
+    location ^~ /api/ai-kids/reports      { proxy_pass http://flask_backend; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; proxy_set_header X-Forwarded-Proto $scheme; }
+    location ^~ /api/ai-kids/lesson-plan  { proxy_pass http://flask_backend; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; proxy_set_header X-Forwarded-Proto $scheme; }
+    location ^~ /api/ai-kids/interactive  { proxy_pass http://flask_backend; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; proxy_set_header X-Forwarded-Proto $scheme; }
+    location ^~ /api/ai-kids/sessions     { proxy_pass http://flask_backend; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; proxy_set_header X-Forwarded-Proto $scheme; }
+    location ^~ /api/ai-kids/assignments  { proxy_pass http://flask_backend; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; proxy_set_header X-Forwarded-Proto $scheme; }
+    location ^~ /api/ai-kids/curriculum   { proxy_pass http://flask_backend; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; proxy_set_header X-Forwarded-Proto $scheme; }
+
+    # Student APIs (students, progress, badge, avatar) → SQL API/FastAPI 8080
+    location ^~ /api/ai-kids              { proxy_pass http://sql_api_backend; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; proxy_set_header X-Forwarded-Proto $scheme; }
+
+    # ============================================
+    # Flask API - các module cũ (giữ nguyên)
+    # ============================================
+    # Quy ước: /api/* (không có v2) -> Flask (port 5001)
+    location /api {
+         # 1. Handle Preflight (OPTIONS)
+    if ($request_method = 'OPTIONS') {
+        add_header 'Access-Control-Allow-Origin' 'https://ocrm.oshima.vn' always;
+        add_header 'Access-Control-Allow-Credentials' 'true' always;
+	add_header 'Access-Control-Allow-Methods' 'GET, POST, OPTIONS, PUT, DELETE, PATCH' always;
+        add_header 'Access-Control-Allow-Headers' 'Authorization, Content-Type, Accept, Origin, X-Requested-With' always;
+        add_header 'Access-Control-Max-Age' 1728000;
+        add_header 'Content-Type' 'text/plain; charset=utf-8';
+        add_header 'Content-Length' 0;
+        return 204;
+    }
+
+    # 2. Add CORS header to actual requests
+    add_header 'Access-Control-Allow-Origin' 'https://ocrm.oshima.vn' always;
+    add_header 'Access-Control-Allow-Credentials' 'true' always;
+
+    # 3. Clean up and Proxy
+    proxy_hide_header 'Access-Control-Allow-Origin'; # Avoid duplicates if Flask sends it
+
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        
+        # WebSocket support (if needed)
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        
+        # Allow file attachments upload (email, document manager)
+        client_max_body_size 50M;
+        
+        # Timeouts
+        proxy_connect_timeout 60s;
+        proxy_send_timeout 180s;
+        proxy_read_timeout 180s;
+    }
+
+    location /payment {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /tools {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /sp-data {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /debt-check-report {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /admin {
+        proxy_pass http://flask_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # SQL API server (FastAPI) - du-bao-dat-hang and other data APIs
+    location /sql {
+        proxy_pass http://sql_api_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        
+        # Timeouts for data queries
+        proxy_connect_timeout 120s;
+        proxy_send_timeout 120s;
+        proxy_read_timeout 120s;
+
+        # Allow larger request bodies
+        client_max_body_size 10M;
+    }
+
+    # PostgreSQL API endpoints (/pg/...)
+    location /pg {
+        proxy_pass http://sql_api_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        
+        proxy_connect_timeout 120s;
+        proxy_send_timeout 120s;
+        proxy_read_timeout 120s;
+    }
+
+    # ============================================
+    # n8n Automation Platform (Docker, port 5678)
+    # Nginx strips /n8n/ prefix: browser /n8n/assets/x.js → container /assets/x.js
+    # ============================================
+    location /n8n/ {
+        proxy_pass http://127.0.0.1:5678/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_connect_timeout 120s;
+        proxy_send_timeout 120s;
+        proxy_read_timeout 120s;
+        chunked_transfer_encoding off;
+        proxy_buffering off;
+        proxy_cache off;
+    }
+
+    location = /n8n {
+        return 301 /n8n/;
+    }
+
+    # Fallback: Proxy all other requests to Flask (instead of Chainlit)
+    # This ensures all unmatched routes are handled by Flask dashboard
+    location / {
+        proxy_pass http://flask_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        client_max_body_size 500M;
+    }
+
+    # Logs
+    access_log /var/log/nginx/ai_oshima_access.log;
+    error_log /var/log/nginx/ai_oshima_error.log;
+
+}

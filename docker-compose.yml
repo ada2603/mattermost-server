@@ -1,0 +1,120 @@
+services:
+  mattermost:
+    container_name: mattermost-app
+    image: mattermost/mattermost-enterprise-edition:latest
+    restart: unless-stopped
+    ports:
+      - "8065:8065"
+      - "8067:8067"
+      - "8443:8443"
+    volumes:
+      - aiagent_mattermost-config:/mattermost/config
+      - aiagent_mattermost-data:/mattermost/data
+      - aiagent_mattermost-logs:/mattermost/logs
+      - aiagent_mattermost-plugins:/mattermost/plugins
+      # Web UI from local source build (not the image default). Rebuild after UI changes (subpath /chat):
+      #   ./rebuild-webapp-for-subpath.sh
+      #   (or: MM_SERVICESETTINGS_SITEURL=https://agentsv2.oshima.vn/chat cd webapp && make dist)
+      # Listed before client/plugins so plugin data stays in Docker volume.
+      # Not :ro — Docker must create mountpoint for client/plugins volume underneath.
+      - /home/itcaohung/mattermost-src/webapp/channels/dist:/mattermost/client
+      - aiagent_mattermost-client-plugins:/mattermost/client/plugins
+    environment:
+      TZ: Asia/Ho_Chi_Minh
+      # === DB ===
+      MM_SQLSETTINGS_DRIVERNAME: postgres
+      MM_SQLSETTINGS_DATASOURCE: "postgres://mmuser:mmuser_password@mattermost-postgres:5432/mattermost?sslmode=disable&connect_timeout=10"
+      # === Site — ĐỔI THÀNH /chat ===
+      MM_SERVICESETTINGS_SITEURL: "https://agentsv2.oshima.vn/chat"
+      MM_SERVICESETTINGS_ENABLELOCALMODE: "true"
+      MM_SERVICESETTINGS_ENABLELINKPREVIEWS: "true"
+      MM_SERVICESETTINGS_ENABLECUSTOMEMOJI: "true"
+      MM_SERVICESETTINGS_ENABLEINCOMINGWEBHOOKS: "true"
+      MM_SERVICESETTINGS_ENABLEOUTGOINGWEBHOOKS: "true"
+      MM_SERVICESETTINGS_ENABLEPOSTUSERNAMEOVERRIDE: "true"
+      MM_SERVICESETTINGS_ENABLEPOSTICONOVERRIDE: "true"
+      MM_SERVICESETTINGS_ENABLEBOTACCOUNTCREATION: "true"
+      MM_SERVICESETTINGS_ENABLEDEVELOPER: "true"
+      MM_SERVICESETTINGS_ENABLEOAUTHSERVICEPROVIDER: "true"
+      MM_SERVICESETTINGS_RESTRICTSYSTEMADMIN: "true"
+      MM_SERVICESETTINGS_GOROUTINEHEALTHTHRESHOLD: "-1"
+      # === Team ===
+      MM_TEAMSETTINGS_SITENAME: "Oshima Chat"
+      MM_TEAMSETTINGS_ENABLEOPENSERVER: "false"
+      MM_TEAMSETTINGS_ENABLECUSTOMBRANDING: "true"
+      MM_TEAMSETTINGS_CUSTOMBRANDTEXT: "Cao Hùng Chat System"
+      MM_TEAMSETTINGS_CUSTOMDESCRIPTIONTEXT: "Hệ thống chat nội bộ Cao Hùng"
+      MM_TEAMSETTINGS_MAXUSERSPERTEAM: "1000"
+      MM_TEAMSETTINGS_DEFAULTTHEME: '{"type":"Custom","sidebarBg":"#960707","sidebarText":"#ffffff","sidebarUnreadText":"#ffffff","sidebarTextHoverBg":"#7a0505","sidebarTextActiveBorder":"#ffd700","sidebarTextActiveColor":"#ffffff","sidebarHeaderBg":"#7a0505","sidebarHeaderTextColor":"#ffffff","onlineIndicator":"#06d6a0","awayIndicator":"#ffaa00","dndIndicator":"#f74343","mentionBg":"#ffffff","mentionColor":"#960707","centerChannelBg":"#ffffff","centerChannelColor":"#3d3c40","newMessageSeparator":"#960707","linkColor":"#960707","buttonBg":"#960707","buttonColor":"#ffffff","errorTextColor":"#fd5960","mentionHighlightBg":"#ffe577","mentionHighlightLink":"#960707","codeTheme":"github"}'
+      # === GitLab SSO (OCRM OAuth2) ===
+      MM_GITLABSETTINGS_ENABLE: "true"
+      MM_GITLABSETTINGS_ID: "f9b70e587d"
+      MM_GITLABSETTINGS_SECRET: "aaf497212d"
+      MM_GITLABSETTINGS_SCOPE: "all openid"
+      MM_GITLABSETTINGS_AUTHENDPOINT: "https://ocrm.oshima.vn/api/method/frappe.integrations.oauth2.authorize"
+      MM_GITLABSETTINGS_TOKENENDPOINT: "https://ocrm.oshima.vn/api/method/frappe.integrations.oauth2.get_token"
+      MM_GITLABSETTINGS_USERAPIENDPOINT: "https://ocrm.oshima.vn/api/method/frappe.integrations.oauth2.openid_profile"
+      MM_GITLABSETTINGS_BUTTONTEXT: "Đăng nhập bằng OCRM"
+      MM_GITLABSETTINGS_BUTTONCOLOR: "#960707"
+      # === Email login OFF — chỉ dùng SSO ===
+      MM_EMAILSETTINGS_ENABLESIGNUPWITHEMAIL: "false"
+      MM_EMAILSETTINGS_ENABLESIGNINWITHEMAIL: "false"
+      MM_EMAILSETTINGS_ENABLESIGNINWITHUSERNAME: "false"
+      # === Files ===
+      MM_FILESETTINGS_DRIVERNAME: local
+      MM_FILESETTINGS_MAXFILESIZE: "52428800"
+      # === Plugins ===
+      MM_PLUGINSETTINGS_ENABLE: "true"
+      MM_PLUGINSETTINGS_ENABLEUPLOADS: "true"
+      # === Email ===
+      MM_EMAILSETTINGS_SENDEMAILNOTIFICATIONS: "false"
+      MM_EMAILSETTINGS_REQUIREEMAILVERIFICATION: "false"
+      # === Logs ===
+      MM_LOGSETTINGS_CONSOLELEVEL: INFO
+      MM_LOGSETTINGS_FILELEVEL: INFO
+      # === Native App ===
+      MM_NATIVEAPPSETTINGS_APPDOWNLOADLINK: ""
+      MM_NATIVEAPPSETTINGS_IOSAPPDOWNLOADLINK: ""
+      MM_NATIVEAPPSETTINGS_ANDROIDAPPDOWNLOADLINK: ""
+    depends_on:
+      mattermost-postgres:
+        condition: service_healthy
+    networks:
+      - mm-net
+
+  mattermost-postgres:
+    container_name: mattermost-db
+    image: postgres:15
+    restart: unless-stopped
+    volumes:
+      - aiagent_mattermost-postgres-data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: mattermost
+      POSTGRES_USER: mmuser
+      POSTGRES_PASSWORD: mmuser_password
+      TZ: Asia/Ho_Chi_Minh
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mmuser -d mattermost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - mm-net
+
+networks:
+  mm-net:
+    driver: bridge
+
+volumes:
+  aiagent_mattermost-config:
+    external: true
+  aiagent_mattermost-data:
+    external: true
+  aiagent_mattermost-logs:
+    external: true
+  aiagent_mattermost-plugins:
+    external: true
+  aiagent_mattermost-client-plugins:
+    external: true
+  aiagent_mattermost-postgres-data:
+    external: true
